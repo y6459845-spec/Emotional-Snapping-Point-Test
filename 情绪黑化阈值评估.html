@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#111215">
+<title>情绪黑化阈值评估 · BEHAVIORAL STRESS LAB</title>
+<style>
+/* ===== Design Tokens: Swiss Editorial × Stress-Test Lab ===== */
+:root{
+  --bg:#111215;
+  --panel:#1A1C20;
+  --panel-deep:#15171A;
+  --line:rgba(255,255,255,.12);
+  --line-soft:rgba(255,255,255,.07);
+  --red:#E04836;
+  --red-soft:rgba(224,72,54,.14);
+  --ink:#ECEEF2;
+  --muted:#8A909A;
+  --mono:'Courier New',Courier,monospace;
+  --serif:'Noto Serif SC','Songti SC','STSong','SimSun',serif;
+  --sans:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --fs-xs:10px;--fs-sm:12px;--fs-base:14px;--fs-md:16px;--fs-lg:20px;--fs-xl:26px;--fs-2xl:34px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;width:100%}
+body{background:#0A0B0D;color:var(--ink);font-family:var(--sans);line-height:1.72;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,input{font-family:inherit;font-size:16px}
+button{cursor:pointer;border:none;background:none;color:inherit}
+:focus-visible{outline:1px solid var(--red);outline-offset:3px}
+.mono{font-family:var(--mono)}
+.serif{font-family:var(--serif)}
+.app{
+  position:relative;max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;
+  background-color:var(--bg);
+  background-image:
+    linear-gradient(rgba(255,255,255,.026) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.026) 1px,transparent 1px),
+    linear-gradient(rgba(255,255,255,.012) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.012) 1px,transparent 1px);
+  background-size:100px 100px,100px 100px,20px 20px,20px 20px;
+  box-shadow:0 0 80px rgba(0,0,0,.6)
+}
+.app::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,var(--red),transparent 62%);z-index:2}
+.screen{display:none;position:relative;z-index:1;padding:30px 24px 54px;min-height:100vh;min-height:100dvh}
+.screen.active{display:block;animation:screenIn .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes screenIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes shake{0%,100%{transform:translateX(0)}18%{transform:translateX(-8px)}38%{transform:translateX(8px)}58%{transform:translateX(-5px)}78%{transform:translateX(5px)}}
+@keyframes scan{from{transform:translateX(-40px)}to{transform:translateX(360px)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes sweep{to{transform:rotate(360deg)}}
+
+/* ===== Cover ===== */
+.cover.active{display:flex;flex-direction:column}
+.sysline{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:12px}
+.sysline b{color:var(--red);font-weight:400}
+.cover-eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.24em;color:var(--muted);margin-top:34px}
+.cover h1{font-family:var(--serif);font-size:37px;line-height:1.35;color:var(--ink);font-weight:600;margin:14px 0 10px;letter-spacing:.01em}
+.cover h1 em{font-style:normal;color:var(--red)}
+.cover-sub{font-family:var(--serif);font-size:14px;color:var(--muted);line-height:1.9;margin:0 0 26px;letter-spacing:.04em}
+.dims{border-top:1px solid var(--line)}
+.dim{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line-soft);font-family:var(--mono);font-size:11px;color:var(--ink);letter-spacing:.04em}
+.dim i{font-style:normal;color:var(--red)}
+.dim span{color:var(--muted);font-family:var(--sans);font-size:12px;margin-left:auto;letter-spacing:0}
+.monitor{margin:26px 0 0;border:1px solid var(--line);background:var(--panel-deep);padding:12px}
+.monitor-head{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted);margin-bottom:8px}
+.monitor-head b{color:var(--red);font-weight:400;animation:blink 1.8s infinite}
+.monitor svg{display:block;width:100%;height:58px}
+.cover-spacer{flex:1;min-height:22px}
+.gate{border:1px solid var(--line);background:var(--panel);padding:20px 18px;margin-top:22px}
+.gate-label{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--muted);margin-bottom:12px}
+.gate-row{display:flex;gap:8px}
+.gate-input{flex:1;min-width:0;height:50px;border:1px solid var(--line);background:#0E0F12;color:var(--ink);padding:0 14px;font-family:var(--mono);font-size:16px;letter-spacing:.18em;outline:none;transition:border-color .2s}
+.gate-input::placeholder{color:#5A606A}
+.gate-input:focus{border-color:var(--red)}
+.gate-input.shake{animation:shake .45s ease}
+.gate-btn{height:50px;padding:0 16px;flex:none;background:var(--red);color:#fff;font-family:var(--mono);font-size:12px;letter-spacing:.08em;transition:opacity .2s,transform .2s}
+.gate-btn:active{transform:scale(.97)}
+.gate-msg{font-family:var(--mono);font-size:11px;color:var(--red);min-height:18px;margin-top:10px;opacity:0;transition:opacity .3s;letter-spacing:.04em}
+.gate-msg.show{opacity:1}
+.cover-foot{font-family:var(--mono);font-size:9px;color:#666C76;line-height:1.8;margin-top:16px;letter-spacing:.04em}
+
+/* ===== Quiz ===== */
+.quiz-head{position:sticky;top:-30px;z-index:6;margin:-30px -24px 20px;padding:38px 24px 12px;background:linear-gradient(180deg,rgba(17,18,21,.99) 62%,rgba(17,18,21,.75) 86%,rgba(17,18,21,0));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.wave-box{border:1px solid var(--line);background:var(--panel-deep);padding:9px 10px 4px}
+.wave-head{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--muted);margin-bottom:4px}
+.wave-head b{color:var(--red);font-weight:400}
+.wave-box svg{display:block;width:100%;height:52px;overflow:visible}
+.quiz-top{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.back-btn{font-family:var(--mono);font-size:11px;color:var(--muted);padding:10px 10px 10px 0}
+.back-btn:disabled{opacity:.25;cursor:default}
+.counter b{color:var(--ink);font-size:18px;font-weight:400}
+.counter i{color:var(--red);font-style:normal}
+.q-body{animation:fadeUp .45s ease both}
+.q-meta{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:14px}
+.q-text{font-family:var(--serif);font-size:20px;line-height:1.7;color:var(--ink);font-weight:600;margin:0 0 18px}
+.opt{display:flex;gap:12px;width:100%;text-align:left;align-items:flex-start;min-height:56px;padding:14px 15px;margin-bottom:10px;border:1px solid var(--line);background:var(--panel);font-size:14px;line-height:1.7;color:var(--ink);transition:border-color .2s,background .2s,transform .2s}
+.opt:hover{border-color:rgba(255,255,255,.24)}
+.opt:active{transform:scale(.985)}
+.opt .k{flex:none;width:24px;height:24px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:2px;transition:.2s}
+.opt.selected{border-color:var(--red);background:var(--red-soft)}
+.opt.selected .k{background:var(--red);border-color:var(--red);color:#fff}
+.q-hint{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:#666C76;text-align:center;margin-top:16px}
+
+/* ===== Loading ===== */
+.loading.active{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:100vh;min-height:100dvh}
+.load-ring{position:relative;width:128px;height:128px;margin-bottom:28px;border:1px solid var(--line);border-radius:50%;border-top-color:var(--red);animation:sweep 2.4s linear infinite}
+.load-ring::before{content:"";position:absolute;inset:14px;border:1px solid var(--line-soft);border-radius:50%;border-bottom-color:var(--red)}
+.load-ring::after{content:"";position:absolute;inset:46px;background:var(--red);border-radius:50%;box-shadow:0 0 24px rgba(224,72,54,.5)}
+.load-title{font-family:var(--serif);font-size:19px;color:var(--ink);margin:0 0 8px}
+.load-code{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--muted);margin-bottom:26px}
+.load-step{font-family:var(--mono);font-size:12px;color:var(--ink);min-height:22px;letter-spacing:.06em;animation:blink 1.6s infinite}
+.load-bar{width:100%;max-width:300px;height:2px;background:rgba(255,255,255,.1);margin:20px 0 8px}
+.load-bar i{display:block;height:100%;width:0;background:var(--red);transition:width 2.8s linear}
+.load-pct{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.2em}
+
+/* ===== Report ===== */
+.rp-top{border-bottom:1px solid var(--line);padding-bottom:18px}
+.rp-code{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted)}
+.rp-code b{color:var(--red);font-weight:400}
+.stamp{display:inline-block;margin:20px 0 10px;border:1px solid var(--red);color:var(--red);font-family:var(--mono);font-size:10px;letter-spacing:.14em;padding:5px 10px}
+.rp-name{font-family:var(--serif);font-size:28px;line-height:1.42;color:var(--ink);margin:0 0 6px;font-weight:600}
+.rp-name em{font-style:normal;color:var(--red)}
+.rp-en{font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--muted);margin-bottom:22px}
+.threshold{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.threshold b{font-family:var(--mono);font-size:56px;line-height:1;color:var(--red);font-weight:400}
+.threshold span{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.1em}
+.threshold-label{font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--muted);margin-bottom:18px}
+.axis-row{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:6px}
+.axis-row b{color:var(--ink);font-weight:400}
+.axis-track{height:3px;background:rgba(255,255,255,.1);margin-bottom:14px}
+.axis-track i{display:block;height:100%;width:0;background:var(--ink);transition:width 1.1s ease}
+.axis-track.red i{background:var(--red)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.tags span{font-family:var(--mono);font-size:10px;letter-spacing:.06em;border:1px solid var(--line);padding:4px 9px;color:var(--muted)}
+.card{border:1px solid var(--line);background:var(--panel);padding:18px 16px;margin-top:14px;animation:fadeUp .55s ease both}
+.card:nth-of-type(2){animation-delay:.05s}.card:nth-of-type(3){animation-delay:.1s}.card:nth-of-type(4){animation-delay:.15s}.card:nth-of-type(5){animation-delay:.2s}
+.sec-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;border-bottom:1px solid var(--line-soft);padding-bottom:10px}
+.sec-head i{font-family:var(--mono);font-style:normal;font-size:10px;color:var(--red)}
+.sec-head h3{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--ink);margin:0;font-weight:400}
+.card p{margin:0;font-size:13.5px;line-height:1.95;color:#CFD3D9;text-align:justify}
+.quad{display:flex;justify-content:center}
+.quad svg{width:100%;max-width:340px;height:auto;overflow:visible}
+.rx-list{padding:0;margin:0 0 12px;list-style:none;counter-reset:rx}
+.rx-list li{position:relative;padding-left:28px;margin-bottom:10px;font-size:13.5px;line-height:1.85;color:#CFD3D9;counter-increment:rx}
+.rx-list li::before{content:"0" counter(rx);position:absolute;left:0;top:3px;font-family:var(--mono);font-size:10px;color:var(--red)}
+.verdict{border-left:2px solid var(--red);padding:10px 0 10px 14px;margin-top:14px;font-family:var(--serif);font-size:16px;line-height:1.8;color:var(--ink)}
+.actions{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.btn-primary,.btn-ghost{width:100%;min-height:52px;font-family:var(--mono);font-size:12px;letter-spacing:.1em;transition:transform .2s}
+.btn-primary{background:var(--red);color:#fff}
+.btn-primary:active{transform:scale(.98)}
+.btn-ghost{border:1px solid var(--line);color:var(--ink);background:var(--panel)}
+.btn-ghost:active{transform:scale(.98)}
+.disclaimer{font-family:var(--mono);font-size:9px;color:#666C76;line-height:1.8;margin-top:18px;text-align:center}
+
+/* ===== Poster modal ===== */
+.modal{position:fixed;inset:0;z-index:99;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(6,7,9,.9);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.modal.show{display:flex;animation:fadeUp .3s ease both}
+.modal-inner{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);padding:14px;max-height:94vh;max-height:94dvh;overflow-y:auto}
+.modal-title{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--ink);text-align:center;margin:2px 0 4px}
+.modal-hint{font-family:var(--mono);font-size:10px;color:var(--muted);text-align:center;margin-bottom:10px}
+.poster-img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.modal-actions{display:flex;gap:10px;margin-top:12px}
+.modal-actions a,.modal-actions button{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;text-decoration:none}
+.modal-actions a{background:var(--red);color:#fff}
+.modal-actions button{border:1px solid var(--line);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- 阶段 1：档案解密门禁 -->
+<section id="cover" class="screen cover active">
+  <div class="sysline"><span>SYSTEM // STRESS-TOLERANCE LAB</span><b>● ONLINE</b></div>
+  <div class="cover-eyebrow">BEHAVIORAL ASSESSMENT ARCHIVE / 2026</div>
+  <h1>情绪黑化阈值<br><em>评估</em></h1>
+  <p class="cover-sub">平时越懂事的人，一旦爆发有多可怕？<br>一份关于压抑、代偿与应激反噬的行为心理承压体检。</p>
+  <div class="dims">
+    <div class="dim"><i>[01]</i> 情绪压抑代偿 <span>EMOTIONAL SUPPRESSION</span></div>
+    <div class="dim"><i>[02]</i> 边界耐受极限 <span>BOUNDARY TOLERANCE</span></div>
+    <div class="dim"><i>[03]</i> 应激反噬烈度 <span>STRESS RETALIATION</span></div>
+  </div>
+  <div class="monitor">
+    <div class="monitor-head"><span>BASELINE / CALM STATE</span><b id="coverStatus">SIGNAL STABLE</b></div>
+    <svg viewBox="0 0 340 58" aria-hidden="true">
+      <line x1="0" y1="29" x2="340" y2="29" stroke="rgba(255,255,255,.1)" stroke-width="1"/>
+      <path d="M0 29 L28 29 L36 29 L42 26 L48 32 L54 29 L92 29 L100 29 L106 27 L112 31 L118 29 L162 29 L170 29 L176 25 L182 33 L188 29 L232 29 L240 29 L246 28 L252 30 L258 29 L300 29 L308 29 L314 26 L320 32 L326 29 L340 29" fill="none" stroke="#8A909A" stroke-width="1.2"/>
+    </svg>
+  </div>
+  <div class="cover-spacer"></div>
+  <div class="gate">
+    <div class="gate-label">输入档案访问密钥 / ACCESS KEY</div>
+    <div class="gate-row">
+      <input id="pwdInput" class="gate-input" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="•••••" aria-label="档案访问密钥">
+      <button id="pwdBtn" class="gate-btn">启动评估</button>
+    </div>
+    <div id="pwdMsg" class="gate-msg" role="alert">ACCESS DENIED // 密钥错误，请核对后重试</div>
+  </div>
+  <div class="cover-foot">本档案为行为心理自我觉察工具，不提供临床诊断，也不预测任何具体事件。<br>所有判断基于你对日常情境的即时反应。</div>
+</section>
+
+<!-- 阶段 2：14 道情境题 + 实时波形 -->
+<section id="quiz" class="screen">
+  <div class="quiz-head">
+    <div class="wave-box">
+      <div class="wave-head"><span>LIVE STRESS WAVEFORM</span><b id="waveLevel">AMPLITUDE 00.0%</b></div>
+      <svg viewBox="0 0 340 52" aria-hidden="true">
+        <line x1="0" y1="26" x2="340" y2="26" stroke="rgba(255,255,255,.08)" stroke-width="1"/>
+        <line x1="0" y1="13" x2="340" y2="13" stroke="rgba(255,255,255,.04)" stroke-width="1" stroke-dasharray="2 5"/>
+        <line x1="0" y1="39" x2="340" y2="39" stroke="rgba(255,255,255,.04)" stroke-width="1" stroke-dasharray="2 5"/>
+        <path id="waveBase" d="" fill="none" stroke="#8A909A" stroke-width="1.2"/>
+        <path id="waveAlert" d="" fill="none" stroke="#E04836" stroke-width="1.6"/>
+        <line x1="0" y1="4" x2="0" y2="48" stroke="rgba(224,72,54,.5)" stroke-width="1" style="animation:scan 3.6s linear infinite"/>
+      </svg>
+    </div>
+    <div class="quiz-top">
+      <button id="backBtn" class="back-btn" disabled>← BACK</button>
+      <div class="counter">ITEM <b id="curNum">01</b> / 14 <i>●</i></div>
+    </div>
+  </div>
+  <div id="qBody" class="q-body"></div>
+  <div class="q-hint">RESPONSE RECORDED LOCALLY // 选择后自动进入下一项</div>
+</section>
+
+<!-- 演算加载 -->
+<section id="loading" class="screen loading">
+  <div class="load-ring"></div>
+  <h2 class="load-title">正在进行承压数据校准</h2>
+  <div class="load-code">CALCULATING THRESHOLD // PLEASE HOLD</div>
+  <div id="loadStep" class="load-step">读取情绪压抑代偿曲线…</div>
+  <div class="load-bar"><i id="loadFill"></i></div>
+  <div id="loadPct" class="load-pct">00%</div>
+</section>
+
+<!-- 阶段 3：报告 -->
+<section id="report" class="screen"></section>
+</div>
+
+<div id="posterModal" class="modal">
+  <div class="modal-inner">
+    <div class="modal-title">EMOTIONAL THRESHOLD // ARCHIVE SHEET</div>
+    <div class="modal-hint">长按图片保存至相册</div>
+    <img id="posterImg" class="poster-img" alt="情绪承压档案单">
+    <div class="modal-actions">
+      <a id="posterDownload" href="#" download="我的情绪承压档案单.png">下载档案</a>
+      <button id="posterClose">返回报告</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===== 常量区 ===== */
+const VALID_PASSWORDS = ["33335"];
+const SESSION_KEY="emo_unlocked_v1", ANSWERS_KEY="emo_answers_v1", RESULT_KEY="emo_result_v1";
+
+/* ===== 5 种黑化爆发原型 ===== */
+const TYPES = [
+  {
+    id:"silent", name:"绝对零度 · 静默切断型", short:"绝对零度", en:"ABSOLUTE ZERO / SILENT DISCONNECT", level:"LEVEL-IV 静默高危",
+    tags:["零噪音撤离","一次性清空","不复核不申诉"],
+    intro:"你不是脾气好，你是把每一次「不」都存进了一个没有上限的账户。余额清零那天，没有预告，也没有争吵。",
+    mask:"在所有人眼里，你是那种几乎不会制造麻烦的人。会议上被插话，你笑着等对方说完；朋友迟到四十分钟，你说「没事」；伴侣擅自改掉你的日程，你只问了一句「那我配合」。你擅长在零点几秒内完成一次情绪折叠：把冒犯重新解释成「对方不是故意的」，把委屈归类为「我太敏感」。这套机制运行得太熟练，以至于身边所有人都真的相信你没有底线。你并不是不生气，你只是把生气延迟了——延迟到一个足够远的、他们看不见的时间点。你的懂事不是修养，是一套自动化的止损程序：先压缩自己的感受，再维持场面的完整，最后把账记在只有你能看到的内部账簿里。日子久了，这本账簿比任何人的记忆都厚。",
+    moment:"真正让你切换状态的，从来不是某一件大事，而是某个小到不值得复述的瞬间。可能是他在饭桌上第五次用那种语气替你回答，也可能是群里那句「你反正无所谓吧」。那一刻你脸上没有任何变化，甚至还笑了一下，但身体里某个开关已经归零。你不再解释，不再补充背景，不再给对方最后一次机会。接下来你会做一系列极其安静的动作：取消置顶、导出聊天记录、清空共同日程、把借出去的东西一样样要回来。等到对方察觉不对劲来问「你怎么了」，你只回一句「没事」。这句话是你最后的体面，也是判决书。此后你不会在拉黑时附带长篇控诉，你只是让自己在对方的世界里彻底失去信号。最让人后背发凉的是，你全程没有升高过一分贝。",
+    risk:"最容易踩爆你的，是把你的退让当成默认设置的人：习惯性使唤你的同事、把「你人最好」挂在嘴边的朋友、用沉默替代沟通的伴侣。他们反复测试边界，而你的边界只在内部记录、从不外显，于是他们永远不知道自己已经越界。代价是，你的善意会被逐步折算成「本来就该如此」，你的每一次让步都在抬高下一次的期待值。等你终于抽身，旁人只会说「他怎么突然变了一个人」，没有人知道你已经在心里告别了两百次。更隐蔽的代价是，你会错失大量本可以早点修正的关系，因为你把最后的通牒永远留给了自己。",
+    rx:["把「没事」替换成可被引用的具体条件：「我最多等到八点」「这件事我只能帮这一次」。","每周做一次低成本拒绝：推掉一个无关紧要的邀约，观察世界并没有塌。","在真正切断之前先发出一次书面警告，让对方有机会修正，也让你日后不必后悔。"],
+    verdict:"真正的告别没有音量，它只是不再回声。"
+  },
+  {
+    id:"precison", name:"精密爆破 · 理智清算型", short:"精密爆破", en:"PRECISION DETONATION / COLD AUDIT", level:"LEVEL-III 精密反制",
+    tags:["证据链完整","零情绪沟通","一次性结案"],
+    intro:"你笑着点头的时候，脑子里已经在归档。你不是不计较，你只是把计较做成了一份可以提交的材料。",
+    mask:"你的表层配合度极高，甚至堪称模范。面对不合理的要求，你先是给出最得体的回应：没问题、我来处理、你别着急。但与此同时，你正在做一件别人看不见的事——留存。时间、地点、原话、在场者、前因后果，你像整理实验数据一样把每一次冒犯归档。你并不急着反击，因为你知道情绪化的控诉只会削弱自己的立场。你在等一个足够正式的场合，或者一个足够有分量的听众。这种克制让你在人群中获得极高的评价：专业、可靠、讲道理。可很少有人意识到，你所谓的讲道理，其实是一种延迟执行的审判。你的每一次微笑都在积累证据，你的每一次让步都在完善链条。",
+    moment:"引爆点通常不是新的冒犯，而是旧证据被再次否认。当他轻描淡写地说「有吗？我怎么不记得」，你抬头看了他一眼，眼神里最后一点商量余地消失。你不会拍桌子，也不会提高音量。你只是平静地打开文件夹，按时间顺序逐条陈述：三月十七号的消息、五月二号的邮件、会议记录第七页。每一句都精确到可以被复核，每一条都指向一个无法辩驳的事实。周围的人会从最初的错愕逐渐转为安静，因为你展示的不是情绪，是一份已经完成的判决书。你说完最后一句，补上一个极轻的结论：所以这件事到这里为止。然后你不再接受任何追加解释。整个过程冷得让人发怵，但你知道，这是你唯一允许的爆发形态。",
+    risk:"你的雷区是那些「事后不认账」的人：口头承诺转头就忘的同事、把你的善意说成自愿的领导、习惯性改写历史的伴侣。他们低估了你的记录习惯，直到被完整清单摆到面前。你的代价在于，维持这套精密系统需要消耗巨大的心理能量：你必须时刻保持清醒、克制、可复盘，连委屈都要先过一遍逻辑校验才有资格被表达。长期下来，你会越来越难进行不带目的性的沟通，亲密关系里尤其如此——对方感受到的不是伴侣，是一个随时在取证的审计员。",
+    rx:["给情绪设一条绿色通道：允许自己在事发当下说一句「我不舒服」，不必等证据齐备。","区分「需要被证明的委屈」和「只需要被听见的委屈」，后者不需要归档。","每周清理一次过期证据，把已经消化完的条目彻底删除，避免长期处于备战状态。"],
+    verdict:"最冷静的清算，往往发生在所有热情都归档之后。"
+  },
+  {
+    id:"fuse", name:"高压熔断 · 焦土摊牌型", short:"高压熔断", en:"HIGH-PRESSURE FUSE / SCORCHED EARTH", level:"LEVEL-V 焦土熔断",
+    tags:["极限耐受","一次性掀桌","不计代价"],
+    intro:"你被公认为最能扛的那个人。正因如此，没有人相信你也会有扛不住的一天——包括你自己。",
+    mask:"你是团队里默认的缓冲垫、家庭里永远好说话的那个、朋友群里最后才会被考虑的人。你承受的委屈密度远高于旁人，却几乎从不外显。你的心理机制是典型的延迟结算：先把所有不舒服压进一个叫「算了」的抽屉，再用更高的效率去证明自己值得被善待。你相信只要足够懂事、足够有用，终有一天会被看见。于是你不断加码：多接一个项目、多忍一次冒犯、多吞一句难听的话。你甚至会对自己的忍耐产生某种隐秘的骄傲。但抽屉是有容量的，而你从不检查剩余空间。周围的人也从不检查——他们只会理所当然地继续往里塞。",
+    moment:"压垮你的常常是一句极其轻飘的话，落在你已经满到边缘的那一天。可能是「你反正不介意吧」，也可能是有人把第六件不该你做的事推过来，还顺手说了一句「麻烦你了」。你停顿了大概两秒，这两秒里你不是在忍，是在确认：确认自己真的不想再这样了。然后你做了所有人都没预料到的事——你把桌子掀了。不是比喻，是字面意义上的彻底摊牌：当众逐条说出你替谁收拾过烂摊子，指出那些被默认成「应该」的事，声音不大但每个字都很重。你不给台阶，不留余地，也不在乎在场的人怎么看你。因为你已经算过账：再忍下去的代价，比现在掀桌更大。那种爆发有一种近乎悲壮的清醒，连你自己都吓了一跳。",
+    risk:"你的雷区是持续、小额、无名的侵占：不是一次背叛，而是上百次「就这一次」的叠加。最危险的人，是那些一边享受你的付出、一边建议你「别那么敏感」的人。你的反噬代价极高，因为长期压抑后的爆发往往缺乏精度——你会连带伤到无辜的人，会在不留神时毁掉本可以保留的关系。事后你通常会陷入漫长的自我怀疑：我是不是反应过度了？但下一次，你依然会先忍到极限再爆。这个循环若不打断，你的爆发会越来越频繁、门槛越来越低。",
+    rx:["设定「三次规则」：同一类冒犯出现第三次时必须口头提出，不进入第四次。","每天用两分钟记录当下最不舒服的一件事，只写事实和感受，不写评价。","在爆发前先做一个物理动作：离开现场十分钟。给自己一个从熔断降回可控的缓冲带。"],
+    verdict:"掀桌不是失控，是你终于拒绝再为别人的舒适买单。"
+  },
+  {
+    id:"undertow", name:"深海暗涌 · 被动反噬型", short:"深海暗涌", en:"UNDERTOW / PASSIVE RETALIATION", level:"LEVEL-II 隐性反噬",
+    tags:["表面应允","静默抽离","延迟扣款"],
+    intro:"你几乎不当场拒绝任何人。但答应之后，你会用一种别人难以指认的方式，让代价慢慢浮上来。",
+    mask:"你的边界从不写在脸上。面对越界的要求，你的第一反应是维持体面：好、行、我试试。你太清楚正面冲突的成本，也太习惯优先照顾关系的表面完整，于是你选择了一条更隐蔽的路——在心里记账，然后用行为结清。你的反抗不会以争吵的形式出现，而是表现为一种难以捕捉的降温：回复变慢、热情撤回、关键节点上恰好缺席。对方通常说不出你哪里做错了，只觉得你「最近有点冷」。这种模糊性给了你极大的安全感，因为你永远可以否认：我没有啊，我只是比较累。你并非恶意，你只是找不到一种既保护自己又不破坏关系的表达通道，于是把出口藏进了时间的缝隙里。",
+    moment:"你的转折点往往发生在你发现自己「答应得太快」之后。某天夜里你突然意识到，那个笑容满面的「没问题」又出口了，而对方甚至没有问过你的安排。那一刻你感到一种深入骨头的疲惫，不是愤怒，是清醒。从第二天起，你开始执行一套无声的调整：不再主动提供额外帮助，信息回复从即时变成隔天，聚会时人在但情绪不在，对方最需要你表态的关键时刻，你恰好在忙。如果对方追问，你依然温和：最近状态不太好。你没有撒谎，你只是没有说出全部真相。最“可怕”的地方在于，这套反噬极其难以举证——对方只能感受到损失，却抓不到任何一次明确的拒绝。等你觉得账目结清，温度才会慢慢恢复，但关系已经不是原来的样子。",
+    risk:"你的雷区是那些把「好说话」当成承诺的人：默认你随时有空的伴侣、把帮忙写进岗位职责的领导、只在需要倾诉时才出现的人。他们并非恶意，只是从未收到过你的真实边界。你的代价是关系里的长期失真：对方爱着或依赖的那个版本，是你配合出来的，而不是你本身。时间久了，你会越来越难相信别人对你的喜欢是真实的，因为你清楚他们看到的只是水面。而你的被动反噬也会训练出同样被动的对手——你们彼此消耗，谁都不肯先把话说开。",
+    rx:["练习把「我试试」改成「我需要想一下」，给自己争取一个真实的缓冲。","每次想冷处理时，先发一条明确但不攻击的消息：「这件事我需要重新考虑。」","把账记在纸上而不是心里，写下你真正希望对方做出什么改变，而不是只记扣分。"],
+    verdict:"沉默的抗议最耐久，也最容易把两个人一起耗空。"
+  },
+  {
+    id:"glass", name:"玻璃边界 · 应激反击型", short:"玻璃边界", en:"GLASS BOUNDARY / INSTANT DEFENSE", level:"LEVEL-III 即时防御",
+    tags:["低阈值","当场翻脸","绝不隔夜"],
+    intro:"别人以为你好说话，其实你只是懒得计较。一旦碰到那根真正的线，你的反应快到连自己都来不及包装。",
+    mask:"你并不是一个爱发火的人。大多数时候你随和、省事、不计较小节，甚至在冲突刚起时还会先笑一下。但你的内部有一条极其清晰、极其坚硬的线，那条线不关于面子，而关于尊严与基本尊重。在这条线之外，你可以让步、可以配合、可以笑；一旦越过，你的防御系统会在零点几秒内完成切换。你之所以常常让人意外，是因为你从不提前警告——你默认别人应该知道什么不能做。你的心理机制不是压抑，而是低耐受度加上极高的自尊敏感度：你不储存委屈，你当场处理。这让你活得比别人轻松，却也让周围的人觉得你难以预测。",
+    moment:"触发点通常非常具体：一句带侮辱性的评价、一个当众让你难堪的玩笑、一次把你的付出说成理所当然的语气。你先是安静半秒，眼睛定在对方脸上，通常还会问一句「你刚才说什么？」——那不是没听清，是给对方最后一次撤回的机会。如果没有撤回，你的语气会瞬间降温到冰点，用词变得极短、极准：这个玩笑不合适。不要这样跟我说话。我不接受。你不解释为什么不开心，也不讨论对方是不是故意的，因为在你看来意图不重要，事实已经发生。说完之后你会立即结束场景：转身、挂断、离开座位，绝不留在原地接受第二轮。你从不过夜内耗，因为该说的话你当场已经说完。旁人觉得你反应过度，但你知道，你只是没有把刀留在自己身上。",
+    risk:"你的雷区是那些习惯用「开个玩笑而已」消解边界的人：当众调侃你的长辈、把冒犯包装成直率的同事、用激将法沟通的伴侣。他们误以为你的随和是无限额度。你的代价在于，反应太快有时会让关系失去缓冲——对方来不及理解发生了什么，就已经被迫面对后果。你可能因此被贴上「脾气大」「不好相处」的标签，即便你绝大多数时间都很温和。更值得留意的是，过低的阈值会让你错过一些并非恶意的笨拙时刻，把可以修复的小摩擦直接升级成对峙。",
+    rx:["把「你刚才说什么」升级为明确标签：「这句话让我不舒服，请不要再用这种语气。」","在开口前默数两秒，不是为了忍，是为了让措辞比情绪先到达。","区分「冒犯」与「笨拙」，对后者给一次修正机会，对前者不必给第二次。"],
+    verdict:"你的底线不响，但它落得非常准。"
+  }
+];
+
+/* ===== 14 道现实情境题 ===== */
+const QUESTIONS = [
+  {q:"工作群里项目出了纰漏，同事一句「这个当时是你跟的吧」把锅甩过来，十几个人都在看。你：",o:[
+    {t:"立刻在群里澄清事实，附上聊天记录",c:0,d:2},
+    {t:"先回「我核对一下」，私下把记录发给负责人",c:2,d:1},
+    {t:"打个「哈哈可能我记混了」，自己接下",c:3,d:0},
+    {t:"不回应，截图存档，等合适时机一次说明",c:2,d:2}]},
+  {q:"朋友第七次凌晨两点打来电话，把你当情绪垃圾桶哭诉。你：",o:[
+    {t:"接起来陪到天亮",c:3,d:0},
+    {t:"接起来但明说「我明天有事，只能聊二十分钟」",c:1,d:1},
+    {t:"不接，第二天回一句「昨晚太累了」",c:1,d:2},
+    {t:"接起来，之后一个月不再主动联系",c:2,d:3}]},
+  {q:"伴侣在你认真讲一件委屈的事时，全程盯着手机「嗯嗯」。你：",o:[
+    {t:"停下来不说，自己去阳台待着",c:3,d:1},
+    {t:"直接说「你放下手机，我需要你现在看着我」",c:0,d:2},
+    {t:"笑着说「你忙你忙」，之后自己消化",c:3,d:0},
+    {t:"当晚记下来，周末摊开谈",c:2,d:2}]},
+  {q:"家庭聚会上，亲戚当众说「你都这个年纪了怎么还不……」，一桌人笑。你：",o:[
+    {t:"笑笑带过，转移话题",c:3,d:0},
+    {t:"平静回一句「这个话题到此为止」",c:0,d:2},
+    {t:"附和两句玩笑，回家后在车里坐了很久",c:3,d:1},
+    {t:"当场不发作，但从此减少聚会次数",c:2,d:2}]},
+  {q:"聚会上被开了一个涉及你最在意之事的玩笑，全场都觉得「开个玩笑而已」。你：",o:[
+    {t:"跟着笑，事后一个人复盘到凌晨",c:3,d:1},
+    {t:"当场收起笑容：「这个不好笑。」",c:0,d:2},
+    {t:"默默换座位，什么也没说",c:2,d:1},
+    {t:"记住这个人的脸，之后彻底划出圈子",c:2,d:3}]},
+  {q:"领导把你的方案改了两个字，然后在会上说这是团队共同成果。你：",o:[
+    {t:"说「谢谢领导指导」，心里记下",c:3,d:0},
+    {t:"会后单独确认署名和贡献记录",c:1,d:2},
+    {t:"在会上补充「执行细节我可以同步」",c:1,d:2},
+    {t:"从此不再主动提想法，只做交代的事",c:2,d:2}]},
+  {q:"你帮同事收尾了三次，第四次他理所当然又把活丢过来。你：",o:[
+    {t:"接过来，但这次没再检查细节",c:2,d:1},
+    {t:"说「这次我排不开，你找别人」",c:0,d:2},
+    {t:"接过来，做完，什么都没说",c:3,d:0},
+    {t:"把前三次记录整理好发给他的上级",c:1,d:3}]},
+  {q:"你明确说过不喜欢某个称呼，对方第三次当众这么叫。你：",o:[
+    {t:"再忍一次，怕显得太小气",c:3,d:0},
+    {t:"当场停顿，直视对方：「我说过不喜欢。」",c:0,d:2},
+    {t:"私下发消息提醒，语气很客气",c:2,d:1},
+    {t:"下次他再开口，你直接转身走开",c:1,d:3}]},
+  {q:"朋友第四次失约，没有解释，只在群里发了句「抱歉啦」。你：",o:[
+    {t:"回「没事」，然后把她从周末计划里删掉",c:2,d:2},
+    {t:"回「没事～」，继续约下一次",c:3,d:0},
+    {t:"直接打电话问原因",c:0,d:1},
+    {t:"不再主动约，也不删除，让关系自然淡掉",c:2,d:3}]},
+  {q:"你在群里提了个建议没人接话，五分钟后别人用同样的话说了一遍被点赞。你：",o:[
+    {t:"说「对，我也是这个想法」，把自己贴回去",c:1,d:1},
+    {t:"什么也不说，默默退出对话",c:3,d:1},
+    {t:"发一个「+1」，维持体面",c:3,d:0},
+    {t:"从此在这个群只潜水，不再贡献想法",c:2,d:2}]},
+  {q:"伴侣把你的付出当理所当然，某天说「你不就做了这些吗」。你：",o:[
+    {t:"愣了一下，说「嗯」，然后去厨房洗碗",c:3,d:0},
+    {t:"当晚列出你做过的所有事，逐条谈",c:1,d:2},
+    {t:"笑着说「对啊我闲得慌」，此后开始算账",c:2,d:2},
+    {t:"当场放下手里的东西：「那从今天起不做了。」",c:0,d:3}]},
+  {q:"连续加班一周，家人问「怎么这么冷淡」，而你其实已经耗尽了。你：",o:[
+    {t:"说「没事，就是有点累」，继续满足所有人",c:3,d:0},
+    {t:"说「我这一周真的没有多余力气了」",c:1,d:1},
+    {t:"不解释，关门休息，第二天照常",c:2,d:2},
+    {t:"取消所有周末安排，谁也不通知",c:1,d:3}]},
+  {q:"你被夹在两个人中间，双方都暗示「你不会让我失望吧」。你：",o:[
+    {t:"两边都安抚，谁也不得罪",c:3,d:0},
+    {t:"明确说「这件事我不站队」",c:0,d:2},
+    {t:"拖延、含糊、不表态",c:2,d:1},
+    {t:"两边都敷衍答应，最后谁都没得到支持",c:2,d:3}]},
+  {q:"如果真的到了崩溃那天，你最可能做的一件事是：",o:[
+    {t:"关掉手机，一个人待到天亮",c:2,d:2},
+    {t:"把所有聊天记录翻出来，一条条对质",c:1,d:3},
+    {t:"什么都不做，第二天照常微笑上班",c:3,d:1},
+    {t:"直接说「我不干了」，然后真的走",c:0,d:3}]}
+];
+
+/* ===== 状态与工具 ===== */
+let ANSWERS=[], RESULT=null, locked=false;
+const $ = id=>document.getElementById(id);
+function store(k,v){try{sessionStorage.setItem(k,v);}catch(e){}}
+function read(k){try{return sessionStorage.getItem(k);}catch(e){return null;}}
+function pad(n){return String(n).padStart(2,"0");}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function showScreen(id){document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));$(id).classList.add("active");window.scrollTo(0,0);}
+
+/* ===== 门禁 ===== */
+function tryUnlock(){
+  if(locked)return;
+  if(VALID_PASSWORDS.indexOf($("pwdInput").value.trim())>-1){
+    store(SESSION_KEY,"1");showScreen("quiz");renderQuestion();
+  }else{
+    const i=$("pwdInput");i.classList.remove("shake");void i.offsetWidth;i.classList.add("shake");
+    $("pwdMsg").classList.add("show");setTimeout(()=>$("pwdMsg").classList.remove("show"),3000);
+  }
+}
+$("pwdBtn").addEventListener("click",tryUnlock);
+$("pwdInput").addEventListener("keydown",e=>{if(e.key==="Enter")tryUnlock();});
+$("pwdInput").addEventListener("input",()=>$("pwdMsg").classList.remove("show"));
+
+/* ===== 实时压力波形 ===== */
+function updateWave(){
+  const n=ANSWERS.length;
+  let suppressed=0;
+  ANSWERS.forEach((oi,qi)=>{suppressed+=QUESTIONS[qi].o[oi].c;});
+  const ratio=clamp(suppressed/(QUESTIONS.length*3),0,1);
+  const amp=2+ratio*18;
+  const seed=n*0.83;
+  const pts=[];
+  for(let i=0;i<=100;i++){
+    const x=i*3.4;
+    const env=0.55+0.45*Math.abs(Math.sin(i*0.11+seed));
+    const y=26+Math.sin(i*0.52+seed)*amp*env+Math.cos(i*0.17)*amp*0.28;
+    pts.push([x,y]);
+  }
+  const full=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+  const cut=Math.max(1,Math.round(pts.length*ratio));
+  const alert=pts.slice(0,cut).map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+  $("waveBase").setAttribute("d",full);
+  $("waveAlert").setAttribute("d",alert);
+  $("waveLevel").textContent="AMPLITUDE "+(ratio*100).toFixed(1)+"%";
+}
+
+/* ===== 答题 ===== */
+function renderQuestion(){
+  const idx=ANSWERS.length;
+  if(idx>=QUESTIONS.length){finishQuiz();return;}
+  store(ANSWERS_KEY,JSON.stringify(ANSWERS));
+  $("curNum").textContent=pad(idx+1);
+  $("backBtn").disabled=(idx===0);
+  const letters=["A","B","C","D"];
+  $("qBody").innerHTML=
+    '<div class="q-meta"><span>CASE ITEM // '+pad(idx+1)+'</span><span>REAL-WORLD SCENARIO</span></div>'+
+    '<h2 class="q-text">'+QUESTIONS[idx].q+'</h2>'+
+    QUESTIONS[idx].o.map((o,i)=>'<button class="opt" data-i="'+i+'"><span class="k">'+letters[i]+'</span><span>'+o.t+'</span></button>').join("");
+  $("qBody").style.animation="none";void $("qBody").offsetWidth;$("qBody").style.animation="";
+  updateWave();
+  Array.prototype.forEach.call($("qBody").querySelectorAll(".opt"),btn=>{
+    btn.addEventListener("click",()=>{
+      if(locked)return;locked=true;
+      ANSWERS.push(+btn.dataset.i);store(ANSWERS_KEY,JSON.stringify(ANSWERS));
+      btn.classList.add("selected");updateWave();
+      setTimeout(()=>{locked=false;renderQuestion();},360);
+    });
+  });
+}
+$("backBtn").addEventListener("click",()=>{
+  if(locked||!ANSWERS.length)return;
+  ANSWERS.pop();store(ANSWERS_KEY,JSON.stringify(ANSWERS));renderQuestion();
+});
+
+/* ===== 双轴计分引擎 ===== */
+function computeFrom(ans){
+  const maxC=QUESTIONS.reduce((s,q)=>s+Math.max.apply(null,q.o.map(o=>o.c)),0);
+  const maxD=QUESTIONS.reduce((s,q)=>s+Math.max.apply(null,q.o.map(o=>o.d)),0);
+  let rc=0,rd=0;
+  ans.forEach((oi,qi)=>{
+    const o=QUESTIONS[qi]&&QUESTIONS[qi].o[oi];if(!o)return;
+    rc+=o.c;rd+=o.d;
+  });
+  const C=Math.round(clamp(rc/maxC*100,0,100));
+  const D=Math.round(clamp(rd/maxD*100,0,100));
+  const threshold=+(clamp(42+C*0.46+D*0.12,44,98.8)).toFixed(1);
+  let type;
+  if(C>=75&&D>=40)type=TYPES[2];
+  else if(C>=58&&D>=70)type=TYPES[0];
+  else if(C>=52&&D>=45)type=TYPES[1];
+  else if(C>=45)type=TYPES[3];
+  else type=TYPES[4];
+  return {C,D,threshold,type,answers:ans.slice()};
+}
+
+/* ===== 演算加载 ===== */
+function finishQuiz(){
+  store(RESULT_KEY,JSON.stringify(ANSWERS));
+  showScreen("loading");RESULT=computeFrom(ANSWERS);
+  const steps=["读取情绪压抑代偿曲线…","校准边界耐受临界点…","分析被动反噬的延迟模式…","计算内核引爆烈度…","档案即将生成"];
+  $("loadStep").textContent=steps[0];
+  $("loadFill").style.width="0";void $("loadFill").offsetWidth;$("loadFill").style.width="100%";
+  let pct=0;const t=setInterval(()=>{pct=Math.min(100,pct+3.5);$("loadPct").textContent=pad(Math.round(pct))+"%";},98);
+  steps.forEach((s,i)=>{if(!i)return;setTimeout(()=>{const el=$("loadStep");el.style.opacity="0";setTimeout(()=>{el.textContent=s;el.style.opacity="1";},140);},i*560);});
+  setTimeout(()=>{clearInterval(t);$("loadPct").textContent="100%";showScreen("report");renderReport();},2800);
+}
+
+/* ===== 象限图 SVG ===== */
+function quadSVG(C,D){
+  const L=52,R=316,T=32,B=286;
+  const x=L+C/100*(R-L), y=B-D/100*(B-T);
+  const grid=[0,25,50,75,100].map(v=>{
+    const gx=L+v/100*(R-L),gy=B-v/100*(B-T);
+    return '<line x1="'+gx+'" y1="'+T+'" x2="'+gx+'" y2="'+B+'" stroke="rgba(255,255,255,.06)"/>'+
+           '<line x1="'+L+'" y1="'+gy+'" x2="'+R+'" y2="'+gy+'" stroke="rgba(255,255,255,.06)"/>';
+  }).join("");
+  return '<svg viewBox="0 0 360 320" role="img" aria-label="双轴心理坐标象限图">'+
+    '<defs><filter id="rglow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+
+    grid+
+    '<line x1="'+L+'" y1="'+B+'" x2="'+R+'" y2="'+B+'" stroke="rgba(255,255,255,.35)"/>'+
+    '<line x1="'+L+'" y1="'+T+'" x2="'+L+'" y2="'+B+'" stroke="rgba(255,255,255,.35)"/>'+
+    '<line x1="'+x+'" y1="'+y+'" x2="'+x+'" y2="'+B+'" stroke="rgba(224,72,54,.4)" stroke-dasharray="3 4"/>'+
+    '<line x1="'+L+'" y1="'+y+'" x2="'+x+'" y2="'+y+'" stroke="rgba(224,72,54,.4)" stroke-dasharray="3 4"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r="6" fill="#E04836" filter="url(#rglow)"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r="2" fill="#fff"/>'+
+    '<text x="'+L+'" y="'+(B+18)+'" fill="#8A909A" font-size="9" font-family="Courier New,monospace">0</text>'+
+    '<text x="'+R+'" y="'+(B+18)+'" fill="#8A909A" font-size="9" text-anchor="end" font-family="Courier New,monospace">COMPLIANCE 100</text>'+
+    '<text x="'+(L-8)+'" y="'+(T+10)+'" fill="#8A909A" font-size="9" text-anchor="end" font-family="Courier New,monospace">100</text>'+
+    '<text x="'+(L-8)+'" y="'+(B+4)+'" fill="#8A909A" font-size="9" text-anchor="end" font-family="Courier New,monospace">0</text>'+
+    '<text x="184" y="312" fill="#ECEEF2" font-size="10" text-anchor="middle" font-family="Courier New,monospace">表面体面度 / COMPLIANCE INDEX</text>'+
+    '<text x="14" y="160" fill="#ECEEF2" font-size="10" text-anchor="middle" transform="rotate(-90 14 160)" font-family="Courier New,monospace">内核破坏力 / INTENSITY</text>'+
+    '</svg>';
+}
+
+/* ===== 报告 ===== */
+function renderReport(){
+  if(!RESULT)RESULT=computeFrom(ANSWERS);
+  const r=RESULT,t=r.type;
+  $("report").innerHTML=
+    '<div class="rp-top">'+
+      '<div class="rp-code"><span>CASE NO. // EMO-THRESHOLD</span><b>ARCHIVED</b></div>'+
+      '<div class="stamp">'+t.level+'</div>'+
+      '<h2 class="rp-name">'+t.name+'</h2>'+
+      '<div class="rp-en">'+t.en+'</div>'+
+      '<p style="font-family:var(--serif);font-size:14px;color:#CFD3D9;margin:0 0 20px;line-height:1.9">「'+t.intro+'」</p>'+
+      '<div class="threshold"><b>'+r.threshold.toFixed(1)+'%</b><span>BREAKPOINT</span></div>'+
+      '<div class="threshold-label">情绪黑化临界阈值 / THRESHOLD VALUE</div>'+
+      '<div class="axis-row"><span>表面懂事指数 COMPLIANCE</span><b>'+r.C+'%</b></div>'+
+      '<div class="axis-track"><i data-w="'+r.C+'"></i></div>'+
+      '<div class="axis-row"><span>内核引爆烈度 INTENSITY</span><b>'+r.D+'%</b></div>'+
+      '<div class="axis-track red"><i data-w="'+r.D+'"></i></div>'+
+      '<div class="tags">'+t.tags.map(x=>'<span>'+x+'</span>').join("")+'</div>'+
+    '</div>'+
+    '<section class="card"><div class="sec-head"><i>01 /</i><h3>双轴心理坐标定位</h3></div><div class="quad">'+quadSVG(r.C,r.D)+'</div></section>'+
+    '<section class="card"><div class="sec-head"><i>02 /</i><h3>平时懂事伪装剖析</h3></div><p>'+t.mask+'</p></section>'+
+    '<section class="card"><div class="sec-head"><i>03 /</i><h3>突破阈值瞬间的真实反应还原</h3></div><p>'+t.moment+'</p></section>'+
+    '<section class="card"><div class="sec-head"><i>04 /</i><h3>亲密关系与职场中的隐形雷区</h3></div><p>'+t.risk+'</p></section>'+
+    '<section class="card"><div class="sec-head"><i>05 /</i><h3>情绪泄压阀与边界重建处方</h3></div>'+
+      '<ul class="rx-list">'+t.rx.map(x=>'<li>'+x+'</li>').join("")+'</ul>'+
+      '<div class="verdict">'+t.verdict+'</div></section>'+
+    '<div class="actions">'+
+      '<button id="makePoster" class="btn-primary">生成我的情绪承压档案单</button>'+
+      '<button id="restart" class="btn-ghost">重新校准测试</button>'+
+    '</div>'+
+    '<div class="disclaimer">本档案为行为心理自我觉察参考，不构成临床诊断或对未来事件的预测。<br>测量结果为即时情境反应，不代表人格定论。</div>';
+  setTimeout(()=>{Array.prototype.forEach.call($("report").querySelectorAll(".axis-track i"),el=>el.style.width=el.dataset.w+"%");},140);
+  $("makePoster").addEventListener("click",generatePoster);
+  $("restart").addEventListener("click",()=>{
+    ANSWERS=[];RESULT=null;store(ANSWERS_KEY,"[]");
+    try{sessionStorage.removeItem(RESULT_KEY);}catch(e){}
+    showScreen("quiz");renderQuestion();
+  });
+}
+
+/* ===== Canvas 海报 ===== */
+function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function wrapLines(ctx,text,maxWidth,maxLines){
+  const chars=Array.from(text);let lines=[],cur="";
+  for(const ch of chars){const test=cur+ch;if(ctx.measureText(test).width>maxWidth&&cur){lines.push(cur);cur=ch;}else cur=test;}
+  if(cur)lines.push(cur);
+  if(lines.length>maxLines){lines=lines.slice(0,maxLines);let last=lines[maxLines-1];while(last.length>1&&ctx.measureText(last+"…").width>maxWidth)last=last.slice(0,-1);lines[maxLines-1]=last+"…";}
+  return lines;
+}
+async function generatePoster(){
+  if(!RESULT)return;
+  const btn=$("makePoster");if(btn){btn.textContent="正在生成档案单…";btn.disabled=true;}
+  try{
+    if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+    const r=RESULT,t=r.type;
+    const c=document.createElement("canvas");c.width=900;c.height=1600;
+    const ctx=c.getContext("2d");ctx.textBaseline="top";
+    ctx.fillStyle="#111215";ctx.fillRect(0,0,900,1600);
+    ctx.strokeStyle="rgba(255,255,255,.03)";ctx.lineWidth=1;
+    for(let x=0;x<=900;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,1600);ctx.stroke();}
+    for(let y=0;y<=1600;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke();}
+    ctx.fillStyle="rgba(224,72,54,.08)";ctx.fillRect(0,0,900,6);
+
+    let y=86;
+    ctx.textAlign="left";ctx.fillStyle="#8A909A";ctx.font='20px "Courier New",monospace';
+    ctx.fillText("BEHAVIORAL STRESS LAB / ARCHIVE SHEET",64,y);
+    ctx.textAlign="right";ctx.fillStyle="#E04836";ctx.fillText("● CLASSIFIED",836,y);
+    y+=34;ctx.strokeStyle="rgba(255,255,255,.15)";ctx.beginPath();ctx.moveTo(64,y);ctx.lineTo(836,y);ctx.stroke();
+
+    y+=42;
+    // 条形码
+    let bx=64;
+    const bars=[3,1,2,1,4,1,2,3,1,1,3,2,1,4,2,1,3,1,2,1,4,1,2,3,1,2,1,3,2,1,4,1,2,1,3,2,1,4];
+    bars.forEach((w,i)=>{ctx.fillStyle=i%3===0?"#ECEEF2":"#8A909A";ctx.fillRect(bx,y,w*2.2,54);bx+=w*2.2+2;});
+    ctx.textAlign="right";ctx.fillStyle="#8A909A";ctx.font='16px "Courier New",monospace';
+    ctx.fillText("CASE // EMO-"+String(Math.round(r.threshold*10)).padStart(5,"0"),836,y+18);
+
+    y+=104;
+    ctx.textAlign="left";ctx.fillStyle="#8A909A";ctx.font='22px "Courier New",monospace';
+    ctx.fillText("EMOTIONAL BREAKPOINT THRESHOLD",64,y);
+    y+=16;
+    ctx.fillStyle="#E04836";ctx.font='400 150px "Courier New",monospace';
+    ctx.fillText(r.threshold.toFixed(1)+"%",60,y);
+    y+=156;
+    ctx.fillStyle="#ECEEF2";ctx.font='600 56px "Noto Serif SC","Songti SC",serif';
+    const nl=wrapLines(ctx,t.name,760,2);nl.forEach(line=>{ctx.fillText(line,64,y);y+=72;});
+    y+=14;
+    ctx.fillStyle="#8A909A";ctx.font='19px "Courier New",monospace';
+    ctx.fillText(t.level,64,y);
+    y+=54;
+    ctx.strokeStyle="rgba(255,255,255,.15)";ctx.beginPath();ctx.moveTo(64,y);ctx.lineTo(836,y);ctx.stroke();
+
+    y+=34;
+    // 双轴条
+    [["表面懂事指数 COMPLIANCE",r.C,"#ECEEF2"],["内核引爆烈度 INTENSITY",r.D,"#E04836"]].forEach(row=>{
+      ctx.fillStyle="#8A909A";ctx.font='21px "Courier New",monospace';ctx.fillText(row[0],64,y);
+      ctx.textAlign="right";ctx.fillStyle=row[2];ctx.font='24px "Courier New",monospace';ctx.fillText(row[1]+"%",836,y);ctx.textAlign="left";
+      ctx.fillStyle="rgba(255,255,255,.1)";roundRect(ctx,64,y+16,772,8,4);ctx.fill();
+      ctx.fillStyle=row[2];roundRect(ctx,64,y+16,772*row[1]/100,8,4);ctx.fill();
+      y+=70;
+    });
+
+    y+=22;
+    // 象限缩略
+    const L=150,R=750,T=y,B=y+250;
+    ctx.strokeStyle="rgba(255,255,255,.1)";ctx.lineWidth=1;
+    for(let i=0;i<=4;i++){
+      const gx=L+(R-L)*i/4,gy=B-(B-T)*i/4;
+      ctx.beginPath();ctx.moveTo(gx,T);ctx.lineTo(gx,B);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(L,gy);ctx.lineTo(R,gy);ctx.stroke();
+    }
+    ctx.strokeStyle="rgba(255,255,255,.4)";ctx.beginPath();ctx.moveTo(L,B);ctx.lineTo(R,B);ctx.moveTo(L,T);ctx.lineTo(L,B);ctx.stroke();
+    const px=L+(R-L)*r.C/100, py=B-(B-T)*r.D/100;
+    ctx.strokeStyle="rgba(224,72,54,.5)";ctx.setLineDash([5,5]);
+    ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px,B);ctx.moveTo(L,py);ctx.lineTo(px,py);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle="#E04836";ctx.shadowColor="#E04836";ctx.shadowBlur=18;ctx.beginPath();ctx.arc(px,py,10,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+    ctx.fillStyle="#8A909A";ctx.font='17px "Courier New",monospace';
+    ctx.fillText("COMPLIANCE →",R-160,B+22);ctx.fillText("↑ INTENSITY",64,T-8);
+    y=B+64;
+
+    ctx.font='22px "Courier New",monospace';
+    const tw=t.tags.map(tag=>ctx.measureText(tag).width+30);
+    let tx=(900-tw.reduce((s,w)=>s+w,0)-16*(tw.length-1))/2;
+    t.tags.forEach((tag,i)=>{
+      ctx.strokeStyle="rgba(255,255,255,.2)";ctx.lineWidth=1;roundRect(ctx,tx,y,tw[i],44,3);ctx.stroke();
+      ctx.fillStyle="#ECEEF2";ctx.fillText(tag,tx+15,y+13);tx+=tw[i]+16;
+    });
+
+    y+=90;
+    ctx.fillStyle="rgba(26,28,32,.95)";roundRect(ctx,64,y,772,150,2);ctx.fill();
+    ctx.strokeStyle="rgba(255,255,255,.14)";roundRect(ctx,64,y,772,150,2);ctx.stroke();
+    ctx.fillStyle="#E04836";ctx.fillRect(64,y,3,150);
+    ctx.fillStyle="#ECEEF2";ctx.font='500 34px "Noto Serif SC","Songti SC",serif';
+    const vl=wrapLines(ctx,t.verdict,690,2);let vy=y+34;
+    vl.forEach(line=>{ctx.fillText(line,94,vy);vy+=50;});
+
+    y+=204;
+    ctx.textAlign="center";ctx.fillStyle="#ECEEF2";ctx.font='600 30px "Noto Serif SC","Songti SC",serif';
+    ctx.fillText("长按保存档案图片 · 测测你的情绪黑化阈值",450,y);
+    y+=44;ctx.fillStyle="#8A909A";ctx.font='17px "Courier New",monospace';
+    ctx.fillText("SELF-AWARENESS TOOL / NOT A CLINICAL DIAGNOSIS",450,y);
+
+    const url=c.toDataURL("image/png");
+    $("posterImg").src=url;$("posterDownload").href=url;
+    $("posterModal").classList.add("show");
+  }catch(err){alert("档案生成失败，请重试："+err.message);}
+  finally{if(btn){btn.textContent="生成我的情绪承压档案单";btn.disabled=false;}}
+}
+$("posterClose").addEventListener("click",()=>$("posterModal").classList.remove("show"));
+$("posterModal").addEventListener("click",e=>{if(e.target===$("posterModal"))$("posterModal").classList.remove("show");});
+
+/* ===== 启动 ===== */
+(function boot(){
+  if(read(SESSION_KEY)!=="1")return;
+  const saved=read(RESULT_KEY);
+  if(saved){
+    try{
+      const a=JSON.parse(saved);
+      if(Array.isArray(a)&&a.length===QUESTIONS.length){ANSWERS=a;RESULT=computeFrom(a);showScreen("report");renderReport();return;}
+    }catch(e){}
+  }
+  try{const a=JSON.parse(read(ANSWERS_KEY)||"[]");ANSWERS=Array.isArray(a)?a:[];}catch(e){ANSWERS=[];}
+  showScreen("quiz");renderQuestion();
+})();
+</script>
+</body>
+</html>
